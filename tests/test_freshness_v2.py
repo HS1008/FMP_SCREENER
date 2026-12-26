@@ -2,7 +2,8 @@
 
 from datetime import date, datetime, time
 
-from market_intelligence.calendars import CAL_NYSE, CAL_US_TREASURY, is_session, observed_weekday
+from market_intelligence.calendars import CAL_NYSE, CAL_US_TREASURY, NY_TZ, is_session, observed_weekday
+from market_intelligence.due_state import series_unit_due
 from market_intelligence.freshness import (
     AWAITING_RELEASE,
     CURRENT_TO_SOURCE,
@@ -13,8 +14,11 @@ from market_intelligence.freshness import (
     STALE,
     STALE_INGESTION,
     assess_freshness,
+    expected_latest_published,
     is_business_day,
+    policy_for,
 )
+from market_intelligence.publication_calendar import monthly_check_date
 
 
 def test_daily_four_business_days_is_not_fresh():
@@ -64,6 +68,67 @@ def test_monthly_reference_is_not_stale_before_next_release():
     assert result.status == LATEST_AVAILABLE
     later = assess_freshness(date(2024, 9, 1), "M", date(2025, 2, 1), series_id="CPIAUCSL")
     assert later.status in {STALE, INGESTION_OVERDUE}
+
+
+def test_neworder_expects_november_on_census_release_date():
+    policy = policy_for(series_id="NEWORDER")
+    assert policy is not None
+    before = datetime(2026, 12, 23, 8, 29, tzinfo=NY_TZ)
+    released = datetime(2026, 12, 23, 8, 30, tzinfo=NY_TZ)
+    later = datetime(2026, 12, 26, 13, 0, tzinfo=NY_TZ)
+    assert expected_latest_published(policy=policy, now=before, series_id="NEWORDER") == date(2026, 10, 1)
+    assert expected_latest_published(policy=policy, now=released, series_id="NEWORDER") == date(2026, 11, 1)
+    assert expected_latest_published(policy=policy, now=later, series_id="NEWORDER") == date(2026, 11, 1)
+    assert assess_freshness(date(2026, 10, 1), "M", now=later, series_id="NEWORDER").status != LATEST_AVAILABLE
+    assert series_unit_due(
+        step="fred",
+        source_id="FRED",
+        series_id="NEWORDER",
+        latest_observation=date(2026, 10, 1),
+        now=later,
+    ).due is True
+    assert series_unit_due(
+        step="fred",
+        source_id="FRED",
+        series_id="NEWORDER",
+        latest_observation=date(2026, 11, 1),
+        now=later,
+    ).due is False
+
+
+def test_hsn1f_waits_for_census_10am_release():
+    policy = policy_for(series_id="HSN1F")
+    assert policy is not None
+    before = datetime(2026, 12, 23, 9, 59, tzinfo=NY_TZ)
+    released = datetime(2026, 12, 23, 10, 0, tzinfo=NY_TZ)
+    assert expected_latest_published(policy=policy, now=before, series_id="HSN1F") == date(2026, 10, 1)
+    assert expected_latest_published(policy=policy, now=released, series_id="HSN1F") == date(2026, 11, 1)
+    assert series_unit_due(
+        step="fred",
+        source_id="FRED",
+        series_id="HSN1F",
+        latest_observation=date(2026, 10, 1),
+        now=released,
+    ).due is True
+
+
+def test_delayed_monthly_release_stays_due_after_default_lag():
+    # February 2026 durable goods were scheduled after the 28-day default lag.
+    assert monthly_check_date("NEWORDER", date(2026, 2, 1), lag_days=28) == date(2026, 3, 28)
+    policy = policy_for(series_id="NEWORDER")
+    assert policy is not None
+    first_check = datetime(2026, 3, 28, 9, 15, tzinfo=NY_TZ)
+    next_day = datetime(2026, 3, 29, 9, 15, tzinfo=NY_TZ)
+    assert expected_latest_published(policy=policy, now=first_check, series_id="NEWORDER") == date(2026, 2, 1)
+    for now in (first_check, next_day):
+        due = series_unit_due(
+            step="fred",
+            source_id="FRED",
+            series_id="NEWORDER",
+            latest_observation=date(2026, 1, 1),
+            now=now,
+        )
+        assert due.due is True
 
 
 def test_fetch_success_does_not_change_observation_date():
