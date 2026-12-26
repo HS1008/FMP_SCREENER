@@ -20,7 +20,9 @@ from market_intelligence.macro_dashboard import (
     DISPLAY_SCALE,
     GROUP_LABELS,
     GROUP_ORDER,
+    chart_format,
     chart_unit,
+    group_source_ids,
     history_window_bounds,
     policy_rate_frame,
     prepare_line_points,
@@ -30,7 +32,7 @@ from market_intelligence.macro_dashboard import (
     selected_lines,
 )
 from market_intelligence.read_models import MACRO_HISTORY_LIMIT, MAX_HISTORY_ROWS
-from market_intelligence.transforms import ann3m_pct, ann6m_pct, period_difference, qoq_annualized_pct, yoy_pct
+from market_intelligence.transforms import ann3m_pct, ann6m_pct, mom_pct, period_difference, qoq_annualized_pct, yoy_pct
 from tests.mi_fixtures import official_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,6 +144,25 @@ def test_payroll_change_and_claims_average_do_not_invent_gaps():
     trailing = [missing_week[day] for day in sorted(missing_week) if day <= at][-4:]
     assert avg.result.value == sum(trailing) / 4
     assert len(missing_week) == 4
+
+
+def test_core_capital_goods_orders_include_level_and_mom():
+    chart = next(item for item in CHARTS["leading"] if item["title"] == "Core Capital Goods Orders")
+    assert chart["modes"] == ("Level", "MoM", "YoY", "3M annualized", "6M annualized")
+    assert chart["default"] == "YoY"
+    assert selected_lines(chart, mode="Level") == [("NEWORDER", "Core capital goods", False)]
+    assert selected_lines(chart, mode="MoM") == [("NEWORDER.mom_pct", "Core capital goods MoM", False)]
+    assert chart_unit(chart, mode="Level") == "Millions of USD"
+    assert chart_format(chart, mode="MoM") == "percent"
+    assert "NEWORDER" in group_source_ids("leading")
+    assert "NEWORDER.mom_pct" in group_source_ids("leading")
+    spec = CATALOG_BY_ID["NEWORDER"]
+    assert "mom_pct" in spec.transforms
+    levels = {date(2026, 10, 1): 89396.0, date(2026, 11, 1): 88016.0}
+    assert math.isclose(mom_pct(levels, date(2026, 11, 1)).value, 100.0 * (88016.0 / 89396.0 - 1.0))
+    rows = series_metrics(spec, levels, at=date(2026, 11, 1))
+    stored = next(row for row in rows if row.metric_id == "NEWORDER.mom_pct")
+    assert stored.result.value == mom_pct(levels, date(2026, 11, 1)).value
 
 
 def test_loan_yoy_uses_the_monthly_calendar_lag():
