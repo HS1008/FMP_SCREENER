@@ -25,6 +25,7 @@ from market_intelligence.calendars import (
     previous_session,
     sessions_between,
 )
+from market_intelligence.publication_calendar import monthly_check_date
 
 FRESHNESS_POLICY_VERSION = "freshness_policy_v2"
 
@@ -209,9 +210,33 @@ SERIES_POLICIES: dict[str, FreshnessPolicy] = {
     "UNEMPLOY": _fred_macro_monthly(lag_days=10),
     "CES0500000003": _fred_macro_monthly(lag_days=10),
     "MORTGAGE30US": FreshnessPolicy(calendar=CAL_US_FEDERAL, cadence="W", typical_release=time(12, 0), overdue_sessions=8, stale_sessions=21, week_ending="THU", notes="Freddie Mac weekly mortgage rate, typically Thursday."),
-    "HOUST": _fred_macro_monthly(lag_days=20),
-    "HSN1F": _fred_macro_monthly(lag_days=28),
-    "MSACSR": _fred_macro_monthly(lag_days=28),
+    "HOUST": FreshnessPolicy(
+        calendar=CAL_US_FEDERAL,
+        cadence="M",
+        typical_release=time(8, 30),
+        overdue_sessions=5,
+        stale_sessions=45,
+        reference_lag_days=20,
+        notes="Census new residential construction. Check on the scheduled release date; if delayed, check every day after the 20-day default lag.",
+    ),
+    "HSN1F": FreshnessPolicy(
+        calendar=CAL_US_FEDERAL,
+        cadence="M",
+        typical_release=time(10, 0),
+        overdue_sessions=5,
+        stale_sessions=45,
+        reference_lag_days=28,
+        notes="Census new residential sales. Check on the scheduled 10:00 ET release; if delayed, check every day after the 28-day default lag.",
+    ),
+    "MSACSR": FreshnessPolicy(
+        calendar=CAL_US_FEDERAL,
+        cadence="M",
+        typical_release=time(10, 0),
+        overdue_sessions=5,
+        stale_sessions=45,
+        reference_lag_days=28,
+        notes="Census months' supply, released with new residential sales. Check on the scheduled 10:00 ET release; if delayed, check every day after the 28-day default lag.",
+    ),
     "CSUSHPINSA": _fred_macro_monthly(lag_days=35),
     "DSPIC96": _fred_macro_monthly(lag_days=35),
     "PSAVERT": _fred_macro_monthly(lag_days=35),
@@ -231,8 +256,24 @@ SERIES_POLICIES: dict[str, FreshnessPolicy] = {
     "M2SL": _fred_macro_monthly(lag_days=32),
     "NFCI": FreshnessPolicy(calendar=CAL_US_FEDERAL, cadence="W", typical_release=time(8, 30), overdue_sessions=8, stale_sessions=21, week_ending="FRI", notes="Chicago Fed NFCI, week ending Friday. Typically updated mid-week."),
     "CUSR0000SASL2RS": _fred_macro_monthly(lag_days=18),
-    "PERMIT": _fred_macro_monthly(lag_days=20),
-    "NEWORDER": _fred_macro_monthly(lag_days=28),
+    "PERMIT": FreshnessPolicy(
+        calendar=CAL_US_FEDERAL,
+        cadence="M",
+        typical_release=time(8, 30),
+        overdue_sessions=5,
+        stale_sessions=45,
+        reference_lag_days=20,
+        notes="Census building permits, released with new residential construction. Check on the scheduled release date; if delayed, check every day after the 20-day default lag.",
+    ),
+    "NEWORDER": FreshnessPolicy(
+        calendar=CAL_US_FEDERAL,
+        cadence="M",
+        typical_release=time(8, 30),
+        overdue_sessions=5,
+        stale_sessions=45,
+        reference_lag_days=28,
+        notes="Census advance durable goods. Check on the scheduled release date; if delayed, check every day after the 28-day default lag.",
+    ),
     "AWHMAN": _fred_macro_monthly(lag_days=10),
     "CMRMT": _fred_macro_monthly(lag_days=45),
     "PCEC96": _fred_macro_monthly(lag_days=35),
@@ -387,6 +428,7 @@ def expected_latest_published(
     *,
     policy: FreshnessPolicy,
     now: datetime,
+    series_id: str | None = None,
 ) -> date:
     local = now.astimezone(NY_TZ) if now.tzinfo else now.replace(tzinfo=NY_TZ)
     today = local.date()
@@ -416,13 +458,15 @@ def expected_latest_published(
     if policy.cadence == "W":
         return _expected_week_ending(policy=policy, local=local)
     if policy.cadence == "M":
-        # Reference month M is typically released `lag` days into month M+1.
-        # Walk back until that release date is on or before today.
+        # Prefer the official publication date. The default lag is the fallback,
+        # and it is also the latest day checking may start if a release is delayed.
         ref = _add_months(today.year, today.month, -1)
         lag = max(policy.reference_lag_days, 1)
+        release_clock = policy.typical_release or time(0, 0)
         while True:
-            release_on = _add_months(ref.year, ref.month, 1) + timedelta(days=lag - 1)
-            if today >= release_on:
+            release_on = monthly_check_date(series_id, ref, lag_days=lag)
+            release_at = datetime.combine(release_on, release_clock, tzinfo=NY_TZ)
+            if local >= release_at:
                 return ref
             ref = _add_months(ref.year, ref.month, -1)
     if policy.cadence == "Q":
@@ -533,7 +577,7 @@ def assess_freshness(
         status = LATEST_AVAILABLE if age <= int(tol_days) else STALE
         return FreshnessAssessment(status, int(tol_days), age, latest_observation + timedelta(days=int(tol_days)), expected_latest=None, transport_status=transport)
 
-    expected = expected_latest_published(policy=policy, now=clock)
+    expected = expected_latest_published(policy=policy, now=clock, series_id=series_id)
     if latest_observation > expected and latest_observation <= eval_day:
         # Observation is newer than the conservative expected print (API appeared early).
         status = LATEST_AVAILABLE

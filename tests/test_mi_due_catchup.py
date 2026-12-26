@@ -126,7 +126,7 @@ def test_fred_monthly_not_on_release_cycle_not_requested():
     now = datetime(2026, 9, 16, 11, 0, tzinfo=ET)
     policy = policy_for(series_id="CPIAUCSL")
     assert policy is not None
-    expected = expected_latest_published(policy=policy, now=now)
+    expected = expected_latest_published(policy=policy, now=now, series_id="CPIAUCSL")
     unit = series_unit_due(
         step="fred",
         source_id="FRED",
@@ -136,6 +136,35 @@ def test_fred_monthly_not_on_release_cycle_not_requested():
     )
     assert unit.due is False
     assert unit.outcome_if_skip in {"SKIPPED_ALREADY_CURRENT", "SKIPPED_NOT_DUE"}
+
+
+def test_neworder_due_on_census_publication_day_not_default_lag():
+    before = datetime(2026, 12, 22, 11, 0, tzinfo=ET)
+    release_day = datetime(2026, 12, 23, 11, 0, tzinfo=ET)
+    still_missing = datetime(2026, 12, 26, 11, 0, tzinfo=ET)
+    assert series_unit_due(
+        step="fred",
+        source_id="FRED",
+        series_id="NEWORDER",
+        latest_observation=date(2026, 10, 1),
+        now=before,
+    ).due is False
+    assert series_unit_due(
+        step="fred",
+        source_id="FRED",
+        series_id="NEWORDER",
+        latest_observation=date(2026, 10, 1),
+        now=release_day,
+    ).due is True
+    delayed = series_unit_due(
+        step="fred",
+        source_id="FRED",
+        series_id="NEWORDER",
+        latest_observation=date(2026, 10, 1),
+        now=still_missing,
+    )
+    assert delayed.due is True
+    assert delayed.reason == "release_catch_up"
 
 
 def test_fred_daily_due_does_not_query_unrelated_monthly():

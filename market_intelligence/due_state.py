@@ -172,7 +172,7 @@ def daily_source_due(
         if latest_observation is not None and latest_observation >= now.astimezone(ET).date():
             return DueDecision(step, source_id, False, "already_current", "SKIPPED_ALREADY_CURRENT", series_id=series_id)
         return DueDecision(step, source_id, True, "no_policy_conservative_check", details={"cadence": cadence}, series_id=series_id)
-    expected = expected_latest_published(policy=policy, now=now)
+    expected = expected_latest_published(policy=policy, now=now, series_id=series_id)
     assessment = assess_freshness(
         latest_observation,
         cadence=cadence,
@@ -224,11 +224,11 @@ def release_calendar_due(
     now: datetime,
     series_id: str | None = None,
 ) -> DueDecision:
-    """Weekly/monthly/release-based: poll only when a new publication is expected and missing."""
+    """Weekly/monthly/release-based: poll from the publication date, then every day if delayed."""
     policy = policy_for(series_id=series_id, source_id=source_id, cadence=cadence)
     if policy is None:
         return DueDecision(step, source_id, False, "no_policy_skip", "SKIPPED_NOT_DUE", series_id=series_id)
-    expected = expected_latest_published(policy=policy, now=now)
+    expected = expected_latest_published(policy=policy, now=now, series_id=series_id)
     if latest_observation is not None and latest_observation >= expected:
         return DueDecision(step, source_id, False, "already_current", "SKIPPED_ALREADY_CURRENT", series_id=series_id)
     assessment = assess_freshness(
