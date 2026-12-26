@@ -549,11 +549,25 @@ CHARTS: dict[str, tuple[dict[str, Any], ...]] = {
         {
             "title": "Core Capital Goods Orders",
             "kind": "toggle",
-            "unit": "Percent",
-            "format": "percent",
-            "modes": ("YoY", "3M annualized", "6M annualized"),
+            "unit_by_mode": {
+                "Level": "Millions of USD",
+                "MoM": "Percent",
+                "YoY": "Percent",
+                "3M annualized": "Percent",
+                "6M annualized": "Percent",
+            },
+            "format_by_mode": {
+                "Level": "number",
+                "MoM": "percent",
+                "YoY": "percent",
+                "3M annualized": "percent",
+                "6M annualized": "percent",
+            },
+            "modes": ("Level", "MoM", "YoY", "3M annualized", "6M annualized"),
             "default": "YoY",
             "series_by_mode": {
+                "Level": (("NEWORDER", "Core capital goods", False),),
+                "MoM": (("NEWORDER.mom_pct", "Core capital goods MoM", False),),
                 "YoY": (("NEWORDER.yoy_pct", "Core capital goods YoY", False),),
                 "3M annualized": (("NEWORDER.ann3m_pct", "Core capital goods 3M ann.", False),),
                 "6M annualized": (("NEWORDER.ann6m_pct", "Core capital goods 6M ann.", False),),
@@ -955,6 +969,10 @@ def methodology_lines(group: str) -> list[str]:
     lines = [VINTAGE_NOTE, "FRED is the retrieval layer. Stored PostgreSQL observations are the chart source."]
     if group == "leading":
         lines.append(LEADING_NOTE)
+        lines.append(
+            "Core capital goods orders are manufacturers' new orders for nondefense capital goods excluding aircraft, "
+            "in millions of dollars, seasonally adjusted. MoM is the one-month percent change of that level."
+        )
     if group == "coincident":
         lines.append(COINCIDENT_NOTE)
     if group == "labor":
