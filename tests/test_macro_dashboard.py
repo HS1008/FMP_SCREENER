@@ -165,6 +165,19 @@ def test_core_capital_goods_orders_include_level_and_mom():
     assert stored.result.value == mom_pct(levels, date(2026, 11, 1)).value
 
 
+def test_nonfarm_payrolls_include_the_employment_level():
+    chart = next(item for item in CHARTS["labor"] if item["title"] == "Nonfarm Payrolls")
+    assert chart["modes"] == ("Level", "Monthly change", "3-month average")
+    assert chart["default"] == "Monthly change"
+    assert selected_lines(chart, mode="Level") == [("PAYEMS", "Payroll level", False)]
+    assert selected_lines(chart, mode="Monthly change") == [("PAYEMS.mom_change", "Monthly change", False)]
+    assert selected_lines(chart, mode="3-month average") == [("PAYEMS.mom_change_ma3", "3-month average", False)]
+    assert chart_unit(chart, mode="Level") == "Thousands of jobs"
+    assert chart_format(chart, mode="Level") == "thousands"
+    assert "PAYEMS" in group_source_ids("labor")
+    assert "PAYEMS.mom_change" in group_source_ids("labor")
+
+
 def test_loan_yoy_uses_the_monthly_calendar_lag():
     loans = {date(2024, month, 1): 1000.0 + month for month in range(1, 13)}
     loans[date(2025, 1, 1)] = 1120.0
@@ -603,7 +616,7 @@ def test_new_macro_sections_render_with_specified_defaults(monkeypatch):
     claims = next(widget for widget in labor.pills if widget.label == "Jobless Claims")
     assert set(claims.value) == {"ICSA", "CCSA"}
     payroll = next(widget for widget in labor.pills if widget.label == "Nonfarm Payrolls")
-    assert set(payroll.value) == {"PAYEMS.mom_change", "PAYEMS.mom_change_ma3"}
+    assert payroll.value == "Monthly change"
     jolts = next(widget for widget in labor.pills if widget.label == "JOLTS Openings, Hires, and Quits")
     assert set(jolts.value) == {"JTSJOL", "JTSHIL", "JTSQUL"}
     unemployment = next(widget for widget in labor.pills if widget.label == "Unemployment Rate")
