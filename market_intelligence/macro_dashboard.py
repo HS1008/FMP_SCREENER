@@ -267,15 +267,26 @@ CHARTS: dict[str, tuple[dict[str, Any], ...]] = {
         },
         {
             "title": "Nonfarm Payrolls",
-            "kind": "multi",
-            "unit": "Thousands of jobs",
-            "format": "thousands",
-            "caption": "Monthly change in total nonfarm payroll employment, and the mean of the latest three monthly changes. Not the employment level.",
+            "kind": "toggle",
+            "unit_by_mode": {
+                "Level": "Thousands of jobs",
+                "Monthly change": "Thousands of jobs",
+                "3-month average": "Thousands of jobs",
+            },
+            "format_by_mode": {
+                "Level": "thousands",
+                "Monthly change": "thousands",
+                "3-month average": "thousands",
+            },
+            "caption": "Level is total nonfarm payroll employment. Monthly change is the one-month difference, and the 3-month average is the mean of the latest three monthly changes.",
             "styles": {"PAYEMS.mom_change": "histogram"},
-            "series": (
-                ("PAYEMS.mom_change", "Monthly change", False),
-                ("PAYEMS.mom_change_ma3", "3-month average", False),
-            ),
+            "modes": ("Level", "Monthly change", "3-month average"),
+            "default": "Monthly change",
+            "series_by_mode": {
+                "Level": (("PAYEMS", "Payroll level", False),),
+                "Monthly change": (("PAYEMS.mom_change", "Monthly change", False),),
+                "3-month average": (("PAYEMS.mom_change_ma3", "3-month average", False),),
+            },
         },
         {
             "title": "Jobless Claims",
@@ -977,6 +988,7 @@ def methodology_lines(group: str) -> list[str]:
         lines.append(COINCIDENT_NOTE)
     if group == "labor":
         lines.append(
+            "Payroll level is total nonfarm employment in thousands of jobs. "
             "Payroll changes are monthly differences in thousands of jobs. "
             "The 3-month average is the mean of those three differences. "
             "Openings per unemployed worker uses JTSJOL divided by UNEMPLOY on the same month."
